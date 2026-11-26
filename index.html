@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#07090d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+</head>
+<body>
+<title>농구 샷클락 전광판</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=JetBrains+Mono:wght@700;800&display=swap">
+<style>
+/* 레이아웃: 가로 화면 = 홈팀 | 시계 | 원정팀 3열 전광판, 세로 화면 = 시계 위·두 팀 아래.
+   숫자는 LED처럼 밝게, 조작 버튼은 어둡게 눌러서 TV에 미러링해도 숫자가 먼저 보이게 한다.
+   전광판이라는 성격상 어두운 화면 하나로만 디자인한다. */
+:root{
+  --bg:#07090d;
+  --panel:#111720;
+  --line:rgba(255,255,255,.13);
+  --ink:#eef1f5;
+  --muted:#8d98a7;
+  --btn:#c3cad4;
+  --game:#ffb347;
+  --shot:#ff4136;
+  --go:#177a43;
+  --stop:#cf3a40;
+  --warn:#ffcc00;
+  --digit:"JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+  --label:"Barlow Condensed", "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", system-ui, sans-serif;
+  color-scheme:dark;
+}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--ink);font-family:var(--label);
+  box-sizing:border-box;overflow:hidden;
+  padding-left:max(16px,env(safe-area-inset-left,0px));
+  padding-right:max(16px,env(safe-area-inset-right,0px));
+  padding-block:8px;
+  -webkit-user-select:none;user-select:none;-webkit-tap-highlight-color:transparent;touch-action:manipulation;
+}
+button{font:inherit;color:inherit;cursor:pointer}
+button:disabled{opacity:.35;cursor:default}
+
+.board{height:100%;display:grid;grid-template-columns:1fr 1.3fr 1fr;grid-template-areas:"a c b";gap:clamp(8px,2vw,28px)}
+.col{display:flex;flex-direction:column;justify-content:space-between;gap:1.2vh;min-width:0}
+#teamA{grid-area:a}#teamB{grid-area:b}.center{grid-area:c}
+
+.tname{
+  font-weight:700;font-size:clamp(16px,6vh,46px);letter-spacing:.04em;text-align:center;
+  padding:.12em .4em;border-radius:6px;background:var(--tc,#2f6fed);color:var(--tcink,#fff);
+  white-space:nowrap;overflow:hidden;text-overflow:ellipsis;
+}
+.score{font-family:var(--digit);font-weight:800;font-size:min(30vh,15vw);line-height:.92;text-align:center;font-variant-numeric:tabular-nums}
+.fouls{display:flex;align-items:baseline;justify-content:center;gap:.45em;font-size:clamp(13px,4.6vh,30px);color:var(--muted);font-weight:600;letter-spacing:.03em}
+.fouls b{font-family:var(--digit);color:var(--ink);font-size:1.35em}
+.fouls.pen b{color:var(--warn)}
+.penTag{background:var(--stop);color:#fff;padding:.02em .45em;border-radius:4px;font-weight:700;font-size:.82em;align-self:center}
+
+.qrow{text-align:center;font-size:clamp(14px,5.2vh,34px);font-weight:700;letter-spacing:.06em;color:var(--ink)}
+.qrow.rest{color:var(--game)}
+.game{font-family:var(--digit);font-weight:800;color:var(--game);font-size:min(22vh,11.5vw);line-height:.95;text-align:center;font-variant-numeric:tabular-nums;text-shadow:0 0 .22em rgba(255,179,71,.35)}
+.game.low{color:#ffe08a}
+.shotwrap{display:flex;justify-content:center}
+.shot{
+  font-family:var(--digit);font-weight:800;color:var(--shot);font-size:min(27vh,13vw);line-height:.95;
+  min-width:2.3ch;text-align:center;padding:0 .12em;border:2px solid rgba(255,65,54,.35);border-radius:10px;
+  font-variant-numeric:tabular-nums;text-shadow:0 0 .25em rgba(255,65,54,.5);
+}
+.shot.urgent{border-color:var(--shot)}
+.shot.off{color:transparent;text-shadow:none;border-style:dashed;border-color:var(--line)}
+
+.ctlzone{display:flex;flex-direction:column;gap:6px}
+.ctl{
+  background:rgba(255,255,255,.05);border:1px solid var(--line);color:var(--btn);border-radius:8px;
+  min-height:44px;height:max(44px,11vh);font-size:clamp(15px,4.8vh,26px);font-weight:700;padding:0 .3em;
+}
+.ctl:active{background:rgba(255,255,255,.17)}
+.ctl:focus-visible{outline:2px solid var(--game);outline-offset:2px}
+.grid4{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.main{display:grid;grid-template-columns:1.6fr 1fr 1fr;gap:6px}
+.go{background:var(--go);border-color:transparent;color:#fff}
+.go.running{background:var(--stop)}
+.go.next{background:#2f6fed}
+.tools{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}
+.tools .ctl{height:max(40px,9vh);font-size:clamp(13px,3.8vh,19px);font-weight:600}
+
+body.boardonly .ctlzone{visibility:hidden}
+#showCtl{
+  position:fixed;right:calc(8px + env(safe-area-inset-right,0px));bottom:calc(8px + env(safe-area-inset-bottom,0px));
+  background:rgba(255,255,255,.06);border:1px solid var(--line);color:var(--muted);border-radius:8px;
+  min-height:40px;padding:0 .8em;font-size:14px;opacity:.6;
+}
+
+.toast{
+  position:fixed;left:50%;top:calc(10px + env(safe-area-inset-top,0px));transform:translateX(-50%);
+  background:var(--panel);border:1px solid var(--line);color:var(--ink);border-radius:8px;
+  padding:.45em .9em;font-size:clamp(14px,4vh,20px);font-weight:600;z-index:30;max-width:90vw;text-align:center;
+}
+
+.overlay{
+  position:fixed;inset:0;z-index:20;background:rgba(7,9,13,.9);display:flex;align-items:center;justify-content:center;
+  padding:calc(12px + env(safe-area-inset-top,0px)) max(16px,env(safe-area-inset-right,0px)) calc(12px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));
+}
+.ovbox{display:flex;flex-direction:column;align-items:center;gap:1.4vh;text-align:center;max-width:100%}
+.ovbox p{margin:0}
+.ovk{font-size:clamp(20px,8vh,56px);font-weight:700;letter-spacing:.04em}
+.ovscore{display:flex;align-items:baseline;gap:.4em;font-size:clamp(18px,7vh,48px);font-weight:700;flex-wrap:wrap;justify-content:center}
+.ovscore b{font-family:var(--digit);font-size:1.5em}
+.ovsub{color:var(--muted);font-size:clamp(14px,4.5vh,26px)}
+.ovtimer{font-family:var(--digit);font-weight:800;color:var(--game);font-size:min(22vh,18vw);line-height:1;font-variant-numeric:tabular-nums}
+.ovbtns{display:flex;gap:8px;flex-wrap:wrap;justify-content:center}
+.ovbtns .ctl{min-width:9em;padding:0 1em}
+
+dialog{
+  background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:12px;
+  width:min(600px,calc(100vw - 32px));max-height:calc(100% - 32px);padding:0;overflow:auto;
+  font-family:"Pretendard","Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif;font-size:15px;
+}
+dialog::backdrop{background:rgba(0,0,0,.6)}
+.dlg{display:flex;flex-direction:column;gap:18px;padding:18px}
+.dlghead{display:flex;justify-content:space-between;align-items:center;gap:12px}
+.dlghead h2{margin:0;font-size:20px}
+.dlg h3{margin:0 0 8px;font-size:14px;color:var(--muted);font-weight:600;letter-spacing:.04em}
+.dlg .ctl{height:auto;min-height:44px;font-size:15px;font-weight:600}
+.row{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.row .lbl{min-width:5.5em;color:var(--muted)}
+.adj .ctl{flex:1 1 4.2em}
+.note{margin:6px 0 0;color:var(--muted);font-size:13px}
+.teamset{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.teamset > div{display:flex;flex-direction:column;gap:6px;min-width:0}
+input[type=text],input[type=number]{
+  background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;
+  min-height:40px;padding:0 10px;font:inherit;font-size:16px;width:100%;box-sizing:border-box;
+}
+input:focus-visible{outline:2px solid var(--game);outline-offset:1px}
+.sw{display:flex;flex-wrap:wrap;gap:6px}
+.sw label{position:relative}
+.sw input{position:absolute;opacity:0;width:1px;height:1px}
+.sw span{display:block;width:30px;height:30px;border-radius:50%;border:2px solid var(--line);cursor:pointer}
+.sw input:checked + span{outline:3px solid var(--ink);outline-offset:2px}
+.sw input:focus-visible + span{outline:3px solid var(--game);outline-offset:2px}
+.rules{display:grid;grid-template-columns:repeat(auto-fill,minmax(130px,1fr));gap:10px}
+.rules label{display:flex;flex-direction:column;gap:4px;color:var(--muted);font-size:13px}
+.check{display:flex;gap:8px;align-items:center;min-height:40px}
+.check input{width:20px;height:20px}
+.danger{color:#ff8a8f;border-color:rgba(255,90,96,.45)}
+.danger[data-armed]{background:var(--stop);color:#fff}
+.keys{color:var(--muted);font-size:13px;line-height:1.7;margin:0}
+kbd{font-family:var(--digit);font-size:12px;border:1px solid var(--line);border-radius:4px;padding:0 5px}
+
+@media (max-aspect-ratio:1/1){
+  body{overflow:auto}
+  .board{grid-template-columns:1fr 1fr;grid-template-areas:"c c" "a b";grid-template-rows:auto auto;height:auto;row-gap:20px}
+  .col{justify-content:flex-start;gap:10px}
+  .qrow{font-size:6vw}
+  .game{font-size:24vw}
+  .shot{font-size:28vw}
+  .score{font-size:22vw}
+  .tname{font-size:6.5vw}
+  .fouls{font-size:4.6vw}
+  .ctl{height:auto;min-height:52px;font-size:5vw}
+  .tools .ctl{height:auto;min-height:46px;font-size:4.2vw}
+  .grid4{grid-template-columns:repeat(2,1fr)}
+}
+@media (prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+
+<main class="board" id="board">
+  <section class="col team" id="teamA">
+    <div class="tname" id="nameA">A팀</div>
+    <div class="score" id="scoreA">0</div>
+    <div class="fouls" id="foulsA"><span>팀파울</span><b id="foulA">0</b><span class="penTag" id="penA" hidden>자유투</span></div>
+    <div class="ctlzone">
+      <div class="grid4">
+        <button class="ctl" data-act="score" data-t="0" data-n="1">+1</button>
+        <button class="ctl" data-act="score" data-t="0" data-n="2">+2</button>
+        <button class="ctl" data-act="score" data-t="0" data-n="3">+3</button>
+        <button class="ctl" data-act="score" data-t="0" data-n="-1">−1</button>
+      </div>
+      <div class="grid2">
+        <button class="ctl" data-act="foul" data-t="0" data-n="1">파울 +</button>
+        <button class="ctl" data-act="foul" data-t="0" data-n="-1">파울 −</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="col center">
+    <div class="qrow" id="qLabel">1쿼터</div>
+    <div class="game" id="game">8:00</div>
+    <div class="shotwrap"><div class="shot" id="shot">24</div></div>
+    <div class="ctlzone">
+      <div class="main">
+        <button class="ctl go" id="go">시작</button>
+        <button class="ctl" id="r24">24</button>
+        <button class="ctl" id="r14">14</button>
+      </div>
+      <div class="tools">
+        <button class="ctl" id="undo">되돌리기</button>
+        <button class="ctl" id="buzzBtn">버저</button>
+        <button class="ctl" id="menuBtn">메뉴</button>
+      </div>
+    </div>
+  </section>
+
+  <section class="col team" id="teamB">
+    <div class="tname" id="nameB">B팀</div>
+    <div class="score" id="scoreB">0</div>
+    <div class="fouls" id="foulsB"><span>팀파울</span><b id="foulB">0</b><span class="penTag" id="penB" hidden>자유투</span></div>
+    <div class="ctlzone">
+      <div class="grid4">
+        <button class="ctl" data-act="score" data-t="1" data-n="1">+1</button>
+        <button class="ctl" data-act="score" data-t="1" data-n="2">+2</button>
+        <button class="ctl" data-act="score" data-t="1" data-n="3">+3</button>
+        <button class="ctl" data-act="score" data-t="1" data-n="-1">−1</button>
+      </div>
+      <div class="grid2">
+        <button class="ctl" data-act="foul" data-t="1" data-n="1">파울 +</button>
+        <button class="ctl" data-act="foul" data-t="1" data-n="-1">파울 −</button>
+      </div>
+    </div>
+  </section>
+</main>
+
+<button id="showCtl" hidden>조작 버튼 보이기</button>
+<div class="toast" id="toast" role="status" hidden></div>
+
+<div class="overlay" id="ov" hidden>
+  <div class="ovbox">
+    <p class="ovk" id="ovTitle">1쿼터 종료</p>
+    <p class="ovscore"><span id="ovNa"></span><b id="ovSa">0</b><span>:</span><b id="ovSb">0</b><span id="ovNb"></span></p>
+    <p class="ovsub" id="ovSub"></p>
+    <p class="ovtimer" id="ovTimer"></p>
+    <div class="ovbtns">
+      <button class="ctl go next" id="ovMain">다음 쿼터 준비</button>
+      <button class="ctl" id="ovClose">전광판 보기</button>
+    </div>
+  </div>
+</div>
+
+<dialog id="menu">
+  <form class="dlg" method="dialog" id="menuForm">
+    <div class="dlghead"><h2>메뉴</h2><button class="ctl" value="close" id="menuClose">닫기</button></div>
+
+    <section>
+      <h3>시간 조정</h3>
+      <div class="row adj"><span class="lbl">경기 시계</span>
+        <button type="button" class="ctl" data-adj="game" data-ms="-10000">−10초</button>
+        <button type="button" class="ctl" data-adj="game" data-ms="-1000">−1초</button>
+        <button type="button" class="ctl" data-adj="game" data-ms="-100">−0.1</button>
+        <button type="button" class="ctl" data-adj="game" data-ms="100">+0.1</button>
+        <button type="button" class="ctl" data-adj="game" data-ms="1000">+1초</button>
+        <button type="button" class="ctl" data-adj="game" data-ms="10000">+10초</button>
+      </div>
+      <div class="row adj" style="margin-top:6px"><span class="lbl">샷클락</span>
+        <button type="button" class="ctl" data-adj="shot" data-ms="-1000">−1초</button>
+        <button type="button" class="ctl" data-adj="shot" data-ms="1000">+1초</button>
+        <button type="button" class="ctl" id="shotToggle">끄기</button>
+      </div>
+      <div class="row adj" style="margin-top:6px"><span class="lbl">쿼터</span>
+        <button type="button" class="ctl" data-adj="q" data-ms="-1">이전 쿼터</button>
+        <button type="button" class="ctl" data-adj="q" data-ms="1">다음 쿼터</button>
+      </div>
+      <p class="note" id="adjNote">시계가 멈춰 있을 때만 조정할 수 있습니다.</p>
+    </section>
+
+    <section>
+      <h3>팀</h3>
+      <div class="teamset">
+        <div><input type="text" id="tn0" maxlength="10" aria-label="왼쪽 팀 이름"><div class="sw" id="sw0"></div></div>
+        <div><input type="text" id="tn1" maxlength="10" aria-label="오른쪽 팀 이름"><div class="sw" id="sw1"></div></div>
+      </div>
+    </section>
+
+    <section>
+      <h3>경기 규칙 (FIBA 기준)</h3>
+      <div class="rules">
+        <label>쿼터 시간(분)<input type="number" id="setQ" min="1" max="20" step="1"></label>
+        <label>샷클락(초)<input type="number" id="setShot" min="5" max="60" step="1"></label>
+        <label>리셋 짧게(초)<input type="number" id="setShort" min="5" max="60" step="1"></label>
+        <label>쿼터 사이 휴식(분)<input type="number" id="setBreak" min="0" max="15" step="1"></label>
+        <label>하프타임(분)<input type="number" id="setHalf" min="0" max="30" step="1"></label>
+      </div>
+      <p class="note">쿼터 시간은 아직 시작하지 않은 쿼터부터 적용됩니다. 팀파울은 쿼터마다 0으로 돌아가고, 4개가 쌓이면 '자유투'가 켜집니다.</p>
+      <label class="check"><input type="checkbox" id="setSound"> 버저 소리 켜기</label>
+    </section>
+
+    <section>
+      <h3>화면</h3>
+      <div class="row">
+        <button type="button" class="ctl" id="fsBtn">전체화면</button>
+        <button type="button" class="ctl" id="hideBtn">조작 버튼 숨기기</button>
+        <button type="button" class="ctl danger" id="newGame">새 경기 시작</button>
+      </div>
+      <p class="note">조작 버튼을 숨기면 숫자만 보입니다. 오른쪽 아래 버튼으로 다시 켭니다.</p>
+    </section>
+
+    <section>
+      <h3>키보드 (노트북에서)</h3>
+      <p class="keys"><kbd>Space</kbd> 시작/정지 · <kbd>Z</kbd> 샷클락 24 · <kbd>X</kbd> 샷클락 14 · <kbd>B</kbd> 버저 · <kbd>Backspace</kbd> 되돌리기</p>
+    </section>
+  </form>
+</dialog>
+
+<script>
+(function(){
+"use strict";
+var KEY = "shotclock-v1";
+var COLORS = [["#2f6fed","파랑"],["#e5484d","빨강"],["#1d9a55","초록"],["#f5c400","노랑"],["#f76b15","주황"],["#8e4ec6","보라"],["#e8ecf1","흰색"],["#3a4150","회색"]];
+
+function defaults(){
+  return {quarterMin:8, shotFull:24, shotShort:14, quarters:4, breakMin:1, halfMin:10, sound:true,
+    teams:[{name:"A팀",color:"#2f6fed"},{name:"B팀",color:"#e5484d"}]};
+}
+function fresh(settings){
+  var s = settings || defaults();
+  return {v:1, settings:s, quarter:1, score:[0,0], fouls:[0,0], running:false,
+    game:{base:s.quarterMin*60000, since:0}, shot:{base:s.shotFull*1000, since:0},
+    shotOff:false, phase:"play", brk:null, boardOnly:false};
+}
+
+var S = null;
+try { S = JSON.parse(localStorage.getItem(KEY)); } catch(e) {}
+if (!S || S.v !== 1) S = fresh();
+var hist = [];
+var overlayOpen = S.phase !== "play";
+
+function now(){ return Date.now(); }
+function rem(c, run){ return run ? Math.max(0, c.base - (now() - c.since)) : c.base; }
+function save(){ try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} }
+function $(id){ return document.getElementById(id); }
+
+/* ---------- 소리·화면 꺼짐 방지 ---------- */
+var ac = null, wl = null;
+function unlock(){
+  if (!ac) { try { ac = new (window.AudioContext || window.webkitAudioContext)(); } catch(e) {} }
+  if (ac && ac.state === "suspended") ac.resume().catch(function(){});
+  requestWake();
+}
+function buzz(sec){
+  if (!S.settings.sound || !ac) return;
+  var t = ac.currentTime, out = ac.createGain(), lp = ac.createBiquadFilter();
+  lp.type = "lowpass"; lp.frequency.value = 2600;
+  out.gain.setValueAtTime(0.0001, t);
+  out.gain.exponentialRampToValueAtTime(0.55, t + 0.02);
+  out.gain.setValueAtTime(0.55, t + sec - 0.08);
+  out.gain.exponentialRampToValueAtTime(0.0001, t + sec);
+  lp.connect(out); out.connect(ac.destination);
+  [[415,"square",0.5],[207,"sawtooth",0.35],[622,"square",0.15]].forEach(function(p){
+    var o = ac.createOscillator(), g = ac.createGain();
+    o.type = p[1]; o.frequency.value = p[0]; g.gain.value = p[2];
+    o.connect(g); g.connect(lp); o.start(t); o.stop(t + sec + 0.03);
+  });
+}
+function requestWake(){
+  try {
+    if (!wl && navigator.wakeLock && document.visibilityState === "visible") {
+      navigator.wakeLock.request("screen").then(function(l){
+        wl = l; l.addEventListener("release", function(){ wl = null; });
+      }).catch(function(){});
+    }
+  } catch(e) {}
+}
+document.addEventListener("visibilitychange", function(){ if (document.visibilityState === "visible") requestWake(); });
+
+/* ---------- 알림 ---------- */
+var toastTimer = null;
+function toast(msg){
+  var el = $("toast"); el.textContent = msg; el.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(function(){ el.hidden = true; }, 2200);
+}
+
+/* ---------- 동작 ---------- */
+function teamName(t){ return S.settings.teams[t].name || (t ? "B팀" : "A팀"); }
+function push(label, data){ hist.push({label:label, data:data}); if (hist.length > 80) hist.shift(); }
+
+function stopClocks(){
+  S.game.base = rem(S.game, S.running);
+  S.shot.base = rem(S.shot, S.running);
+  S.running = false;
+}
+function toggleRun(){
+  unlock();
+  if (S.phase === "break") { nextQuarter(); return; }
+  if (S.phase === "end") { overlayOpen = true; render(); return; }
+  if (S.running) { stopClocks(); }
+  else {
+    if (S.game.base <= 0) { toast("경기 시계가 0입니다. 메뉴에서 시간을 조정하세요"); return; }
+    if (!S.shotOff && S.shot.base <= 0) { toast("샷클락을 먼저 24나 14로 리셋하세요"); return; }
+    var t = now(); S.game.since = t; S.shot.since = t; S.running = true;
+  }
+  save(); render();
+}
+function resetShot(v){
+  unlock();
+  if (S.phase !== "play") return;
+  push("샷클락 " + v, {shot:{base:S.shot.base, since:S.shot.since}, shotOff:S.shotOff});
+  S.shot = {base:v*1000, since:now()};
+  S.shotOff = rem(S.game, S.running) < v*1000;
+  if (S.shotOff) toast("남은 경기 시간이 " + v + "초보다 짧아 샷클락을 껐습니다");
+  save(); render();
+}
+function addScore(t, n){
+  push(teamName(t) + " " + (n > 0 ? "+" : "") + n + "점", {score:S.score.slice(), fouls:S.fouls.slice()});
+  S.score[t] = Math.max(0, S.score[t] + n);
+  save(); render();
+}
+function addFoul(t, n){
+  var before = S.fouls[t];
+  var after = Math.min(9, Math.max(0, before + n));
+  if (after === before) return;
+  push(teamName(t) + " 파울 " + (n > 0 ? "+1" : "−1"), {score:S.score.slice(), fouls:S.fouls.slice()});
+  S.fouls[t] = after;
+  if (n > 0 && after === 4) toast(teamName(t) + " 팀파울 4개 · 이후 파울은 자유투");
+  save(); render();
+}
+function undo(){
+  var h = hist.pop();
+  if (!h) { toast("되돌릴 기록이 없습니다"); return; }
+  for (var k in h.data) S[k] = h.data[k];
+  toast("되돌림: " + h.label);
+  save(); render();
+}
+function endQuarter(){
+  hist = [];
+  if (S.quarter >= S.settings.quarters) { S.phase = "end"; S.brk = null; }
+  else {
+    var half = S.quarter === S.settings.quarters / 2;
+    S.phase = "break";
+    S.brk = {base:(half ? S.settings.halfMin : S.settings.breakMin) * 60000, since:now(), done:false};
+  }
+  overlayOpen = true;
+}
+function nextQuarter(){
+  S.quarter += 1; S.phase = "play"; S.brk = null; S.running = false;
+  S.game = {base:S.settings.quarterMin*60000, since:0};
+  S.shot = {base:S.settings.shotFull*1000, since:0};
+  S.shotOff = false; S.fouls = [0,0]; hist = []; overlayOpen = false;
+  save(); render();
+}
+function newGame(){
+  S = fresh(S.settings); hist = []; overlayOpen = false;
+  save(); applyTeams(); fillMenu(); render();
+  toast("새 경기를 시작합니다");
+}
+
+/* ---------- 표시 ---------- */
+function fmtGame(ms){
+  if (ms >= 60000) { var t = Math.floor(ms/1000); return Math.floor(t/60) + ":" + String(t%60).padStart(2,"0"); }
+  var d = Math.floor(ms/100); return Math.floor(d/10) + "." + (d%10);
+}
+function fmtShot(ms){
+  if (ms >= 5000) return String(Math.ceil(ms/1000));
+  var d = Math.floor(ms/100); return Math.floor(d/10) + "." + (d%10);
+}
+function fmtMin(ms){ var t = Math.ceil(ms/1000); return Math.floor(t/60) + ":" + String(t%60).padStart(2,"0"); }
+
+var cache = {};
+function txt(id, v){ if (cache[id] !== v) { cache[id] = v; $(id).textContent = v; } }
+
+function render(){
+  var run = S.running && S.phase === "play";
+  var g = rem(S.game, run), s = rem(S.shot, run);
+  txt("game", fmtGame(g));
+  $("game").classList.toggle("low", g < 60000);
+  var shotEl = $("shot");
+  txt("shot", S.shotOff ? "–" : fmtShot(s));
+  shotEl.classList.toggle("off", S.shotOff);
+  shotEl.classList.toggle("urgent", !S.shotOff && s < 5000);
+
+  var q = $("qLabel"), go = $("go");
+  if (S.phase === "play") { txt("qLabel", S.quarter + "쿼터"); q.classList.remove("rest"); }
+  else if (S.phase === "break") { txt("qLabel", "휴식 " + fmtMin(rem(S.brk, true))); q.classList.add("rest"); }
+  else { txt("qLabel", "경기 종료"); q.classList.remove("rest"); }
+
+  var goLabel = S.phase === "break" ? (S.quarter + 1) + "쿼터 준비" : S.phase === "end" ? "결과 보기" : (run ? "정지" : "시작");
+  txt("go", goLabel);
+  go.classList.toggle("running", run);
+  go.classList.toggle("next", S.phase !== "play");
+  $("r24").disabled = $("r14").disabled = S.phase !== "play";
+  txt("r24", String(S.settings.shotFull)); txt("r14", String(S.settings.shotShort));
+  $("undo").disabled = hist.length === 0;
+
+  ["A","B"].forEach(function(L, t){
+    txt("name" + L, teamName(t));
+    txt("score" + L, String(S.score[t]));
+    txt("foul" + L, String(S.fouls[t]));
+    var pen = S.fouls[t] >= 4;
+    $("pen" + L).hidden = !pen;
+    $("fouls" + L).classList.toggle("pen", pen);
+  });
+
+  document.body.classList.toggle("boardonly", !!S.boardOnly);
+  $("showCtl").hidden = !S.boardOnly;
+
+  var ov = $("ov");
+  ov.hidden = !(overlayOpen && S.phase !== "play");
+  if (!ov.hidden) {
+    txt("ovNa", teamName(0)); txt("ovNb", teamName(1));
+    txt("ovSa", String(S.score[0])); txt("ovSb", String(S.score[1]));
+    if (S.phase === "break") {
+      var br = rem(S.brk, true);
+      txt("ovTitle", S.quarter + "쿼터 종료");
+      txt("ovSub", S.quarter === S.settings.quarters/2 ? "하프타임" : "쿼터 사이 휴식");
+      txt("ovTimer", br > 0 ? fmtMin(br) : "휴식 끝");
+      txt("ovMain", (S.quarter + 1) + "쿼터 준비");
+      $("ovTimer").hidden = false;
+    } else {
+      txt("ovTitle", "경기 종료");
+      var d = S.score[0] - S.score[1];
+      txt("ovSub", d === 0 ? "무승부" : (d > 0 ? teamName(0) : teamName(1)) + " 승리 (" + Math.abs(d) + "점 차)");
+      $("ovTimer").hidden = true;
+      if (!$("ovMain").dataset.armed) txt("ovMain", "새 경기");
+    }
+  }
+  if ($("menu").open) syncAdj();
+}
+
+/* 시간 만료 판정은 화면 갱신(requestAnimationFrame)과 분리한다.
+   화면 갱신은 백그라운드·화면 꺼짐에서 멈추지만, 타이머는 느려질 뿐 계속 돈다. */
+function step(){
+  var changed = false;
+  if (S.phase === "play" && S.running) {
+    var g = rem(S.game, true), s = rem(S.shot, true);
+    if (g <= 0) { stopClocks(); S.game.base = 0; buzz(1.6); endQuarter(); changed = true; }
+    else if (!S.shotOff && s <= 0) { stopClocks(); S.shot.base = 0; buzz(1.0); toast("샷클락 바이얼레이션"); changed = true; }
+  }
+  if (S.phase === "break" && S.brk && !S.brk.done && rem(S.brk, true) <= 0) { S.brk.done = true; buzz(1.0); changed = true; }
+  if (changed) { save(); render(); }
+}
+function tick(){
+  step();
+  render();
+  requestAnimationFrame(tick);
+}
+setInterval(step, 100);
+
+/* ---------- 팀 색 ---------- */
+function inkFor(hex){
+  var n = parseInt(hex.slice(1), 16), r = (n>>16)&255, g = (n>>8)&255, b = n&255;
+  var lum = function(c){ c /= 255; return c <= .03928 ? c/12.92 : Math.pow((c+.055)/1.055, 2.4); };
+  var L = .2126*lum(r) + .7152*lum(g) + .0722*lum(b);
+  return L > .4 ? "#0b0d10" : "#ffffff";
+}
+function applyTeams(){
+  ["A","B"].forEach(function(L, t){
+    var tm = S.settings.teams[t], el = $("name" + L);
+    el.style.setProperty("--tc", tm.color);
+    el.style.setProperty("--tcink", inkFor(tm.color));
+    var sec = $("team" + L);
+    sec.querySelectorAll("[data-act]").forEach(function(b){
+      var n = +b.dataset.n;
+      b.setAttribute("aria-label", teamName(t) + " " + (b.dataset.act === "score" ? (n > 0 ? n + "점 추가" : "1점 빼기") : (n > 0 ? "파울 추가" : "파울 빼기")));
+    });
+  });
+}
+
+/* ---------- 메뉴 ---------- */
+function syncAdj(){
+  var lock = S.running || S.phase !== "play";
+  document.querySelectorAll("[data-adj]").forEach(function(b){ b.disabled = lock; });
+  $("shotToggle").disabled = lock;
+  $("shotToggle").textContent = S.shotOff ? "샷클락 켜기" : "샷클락 끄기";
+  $("adjNote").textContent = S.phase !== "play" ? "쿼터 진행 중일 때만 조정할 수 있습니다." : S.running ? "시계를 멈춘 뒤 조정하세요." : "경기 " + fmtGame(S.game.base) + " · 샷클락 " + (S.shotOff ? "꺼짐" : fmtShot(S.shot.base));
+}
+function fillMenu(){
+  var st = S.settings;
+  $("tn0").value = st.teams[0].name; $("tn1").value = st.teams[1].name;
+  $("setQ").value = st.quarterMin; $("setShot").value = st.shotFull; $("setShort").value = st.shotShort;
+  $("setBreak").value = st.breakMin; $("setHalf").value = st.halfMin; $("setSound").checked = !!st.sound;
+  [0,1].forEach(function(t){
+    var box = $("sw" + t); box.textContent = "";
+    COLORS.forEach(function(c, i){
+      var lab = document.createElement("label"), inp = document.createElement("input"), sp = document.createElement("span");
+      inp.type = "radio"; inp.name = "c" + t; inp.id = "c" + t + "_" + i; inp.value = c[0];
+      inp.setAttribute("aria-label", (t ? "오른쪽" : "왼쪽") + " 팀 색 " + c[1]);
+      inp.checked = st.teams[t].color === c[0];
+      sp.style.background = c[0];
+      inp.addEventListener("change", function(){ st.teams[t].color = c[0]; applyTeams(); save(); render(); });
+      lab.appendChild(inp); lab.appendChild(sp); box.appendChild(lab);
+    });
+  });
+  syncAdj();
+}
+function numSetting(id, key, min, max){
+  $(id).addEventListener("change", function(){
+    var v = Math.round(+this.value);
+    if (!isFinite(v)) v = S.settings[key];
+    v = Math.min(max, Math.max(min, v)); this.value = v;
+    var old = S.settings[key]; S.settings[key] = v;
+    if (key === "quarterMin" && S.phase === "play" && !S.running && S.game.base === old*60000) S.game.base = v*60000;
+    if (key === "shotFull" && S.phase === "play" && !S.running && S.shot.base === old*1000) S.shot.base = v*1000;
+    save(); render();
+  });
+}
+
+/* ---------- 연결 ---------- */
+document.querySelectorAll("[data-act]").forEach(function(b){
+  b.addEventListener("click", function(){
+    unlock();
+    var t = +b.dataset.t, n = +b.dataset.n;
+    if (b.dataset.act === "score") addScore(t, n); else addFoul(t, n);
+  });
+});
+$("go").addEventListener("click", toggleRun);
+$("r24").addEventListener("click", function(){ resetShot(S.settings.shotFull); });
+$("r14").addEventListener("click", function(){ resetShot(S.settings.shotShort); });
+$("undo").addEventListener("click", undo);
+$("buzzBtn").addEventListener("click", function(){ unlock(); if (!S.settings.sound) toast("버저 소리가 꺼져 있습니다 (메뉴)"); buzz(0.9); });
+$("menuBtn").addEventListener("click", function(){ fillMenu(); $("menu").showModal(); });
+$("showCtl").addEventListener("click", function(){ S.boardOnly = false; save(); render(); });
+$("hideBtn").addEventListener("click", function(){ S.boardOnly = true; save(); $("menu").close(); render(); });
+$("ovClose").addEventListener("click", function(){ overlayOpen = false; render(); });
+
+var ovArmT = null;
+$("ovMain").addEventListener("click", function(){
+  unlock();
+  var b = this;
+  if (S.phase === "break") { nextQuarter(); return; }
+  if (b.dataset.armed) { clearTimeout(ovArmT); delete b.dataset.armed; newGame(); return; }
+  b.dataset.armed = "1"; b.textContent = "한 번 더 누르면 초기화"; cache.ovMain = null;
+  ovArmT = setTimeout(function(){ delete b.dataset.armed; cache.ovMain = null; render(); }, 3000);
+});
+var ngArmT = null;
+$("newGame").addEventListener("click", function(){
+  var b = this;
+  if (b.dataset.armed) { clearTimeout(ngArmT); delete b.dataset.armed; b.textContent = "새 경기 시작"; $("menu").close(); newGame(); return; }
+  b.dataset.armed = "1"; b.textContent = "점수가 지워집니다. 한 번 더 누르세요";
+  ngArmT = setTimeout(function(){ delete b.dataset.armed; b.textContent = "새 경기 시작"; }, 3000);
+});
+$("fsBtn").addEventListener("click", function(){
+  var el = document.documentElement, p = null;
+  try { p = el.requestFullscreen ? el.requestFullscreen() : null; } catch(e) {}
+  if (!p) { toast("이 브라우저는 전체화면을 지원하지 않습니다. 홈 화면에 추가해 쓰세요"); return; }
+  p.then(function(){ $("menu").close(); }).catch(function(){ toast("전체화면을 열 수 없습니다"); });
+});
+document.querySelectorAll("[data-adj]").forEach(function(b){
+  b.addEventListener("click", function(){
+    if (S.running || S.phase !== "play") return;
+    var kind = b.dataset.adj, v = +b.dataset.ms;
+    if (kind === "game") S.game.base = Math.min(60*60000, Math.max(0, S.game.base + v));
+    else if (kind === "shot") { S.shot.base = Math.min(S.settings.shotFull*1000, Math.max(0, Math.round((S.shot.base + v)/1000)*1000)); }
+    else { S.quarter = Math.min(S.settings.quarters, Math.max(1, S.quarter + v)); }
+    save(); render();
+  });
+});
+$("shotToggle").addEventListener("click", function(){ if (S.running) return; S.shotOff = !S.shotOff; save(); render(); });
+[0,1].forEach(function(t){
+  $("tn" + t).addEventListener("input", function(){ S.settings.teams[t].name = this.value.trim() || (t ? "B팀" : "A팀"); applyTeams(); save(); render(); });
+});
+numSetting("setQ", "quarterMin", 1, 20);
+numSetting("setShot", "shotFull", 5, 60);
+numSetting("setShort", "shotShort", 5, 60);
+numSetting("setBreak", "breakMin", 0, 15);
+numSetting("setHalf", "halfMin", 0, 30);
+$("setSound").addEventListener("change", function(){ S.settings.sound = this.checked; save(); });
+
+document.addEventListener("keydown", function(e){
+  if ($("menu").open) return;
+  var tag = (e.target && e.target.tagName) || "";
+  if (tag === "INPUT" || tag === "TEXTAREA") return;
+  if (e.code === "Space") { e.preventDefault(); toggleRun(); }
+  else if (e.key === "z" || e.key === "Z") resetShot(S.settings.shotFull);
+  else if (e.key === "x" || e.key === "X") resetShot(S.settings.shotShort);
+  else if (e.key === "b" || e.key === "B") { unlock(); buzz(0.9); }
+  else if (e.key === "Backspace") { e.preventDefault(); undo(); }
+});
+document.addEventListener("contextmenu", function(e){ if (e.target.closest && e.target.closest("button")) e.preventDefault(); });
+
+applyTeams();
+render();
+requestAnimationFrame(tick);
+})();
+</script>
+
+</body>
+</html>
